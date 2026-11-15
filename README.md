@@ -15,9 +15,14 @@ Windows build, Proton, credentials or NVIDIA kernel driver is baked in.
    Leave the Docker command/entrypoint override empty.
 4. Environment: `PUBLIC_KEY` = your SSH **public** key (RunPod's SSH key injection
    can supply this); `NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video,display`.
-   If the key is absent, the container stays alive for RunPod's authenticated
-   SSH gateway, but its own port 22 server remains disabled. Startup failures
-   also enter a logged recovery mode rather than crash-looping.
+   `PUBLIC_KEY` may hold several keys (newline- or space-joined, CRLF or a literal
+   `\n`); every valid key is installed and anything else is skipped with a warning.
+   Keys in `/workspace/.ssh/authorized_keys` (persistent volume) and `PUBLIC_KEYS` /
+   `SSH_PUBLIC_KEY` are added too. Port 22 starts whenever at least one key is valid;
+   `/workspace` folder ownership or permission failures (network volumes) only warn.
+   With no valid key, the container stays alive for RunPod's authenticated SSH gateway
+   and its own port 22 server stays disabled. The log lists each accepted key's
+   fingerprint and ends with "Test box ready" when sshd is running.
    Optionally set `TESTBOX_IMAGE_REFERENCE` to the exact image digest for receipts.
 5. Mount a persistent volume at `/workspace`. Suggested first bring-up box:
    NVIDIA RTX 3060/3090/4090-class GPU with Vulkan graphics support, at least

@@ -36,3 +36,39 @@ if [[ "$ready" != true ]]; then docker logs "$name"; exit 1; fi
 ssh "${opts[@]}" root@127.0.0.1 '/usr/sbin/sshd -T | grep -Fx "passwordauthentication no"; test -w /workspace/game; run-game --lane smoke --timeout 10 /bin/true'
 ssh "${opts[@]}" tester@127.0.0.1 'test -w /workspace/game; test -w /workspace/runs; run-game --lane smoke --timeout 10 /bin/true; ! run-game --lane gpu --timeout 10 /bin/true'
 docker logs "$name"
+docker rm -f "$name" >/dev/null
+
+# RunPod may inject several account keys in one PUBLIC_KEY (space- or newline-joined, CRLF, or a
+# literal \n), including lines that are not keys. Direct SSH must still come up with the valid ones.
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/other"
+multi="$(cat "$tmp/other.pub") not-a-key-line $(cat "$tmp/key.pub")"$'\r\n'"garbage"
+for variant in space newline literal; do
+    case "$variant" in
+        space)   value="$multi" ;;
+        newline) value="$(cat "$tmp/other.pub")"$'\n'"junk"$'\n'"$(cat "$tmp/key.pub")" ;;
+        literal) value="$(cat "$tmp/other.pub")\\n$(cat "$tmp/key.pub")" ;;
+    esac
+    docker run -d --name "$name" -e "PUBLIC_KEY=$value" -p 127.0.0.1::22 "$image"
+    port=$(docker port "$name" 22/tcp | cut -d: -f2)
+    opts=(-i "$tmp/key" -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=no -o "UserKnownHostsFile=/dev/null" -p "$port")
+    ready=false
+    for attempt in $(seq 1 20); do
+        if ssh "${opts[@]}" root@127.0.0.1 'test "$(wc -l < /root/.ssh/authorized_keys)" -eq 2'; then ready=true; break; fi
+        sleep 1
+    done
+    if [[ "$ready" != true ]]; then echo "multi-key variant $variant failed"; docker logs "$name"; exit 1; fi
+    docker rm -f "$name" >/dev/null
+done
+
+# Workspace setup failures (e.g. a network volume refusing chown) must not stop direct SSH.
+docker run -d --name "$name" -e "PUBLIC_KEY=$(cat "$tmp/key.pub")" --tmpfs /workspace:ro -p 127.0.0.1::22 "$image"
+port=$(docker port "$name" 22/tcp | cut -d: -f2)
+opts=(-i "$tmp/key" -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=no -o "UserKnownHostsFile=/dev/null" -p "$port")
+ready=false
+for attempt in $(seq 1 20); do
+    if ssh "${opts[@]}" root@127.0.0.1 true; then ready=true; break; fi
+    sleep 1
+done
+if [[ "$ready" != true ]]; then echo "read-only workspace blocked SSH"; docker logs "$name"; exit 1; fi
+docker logs "$name" 2>&1 | grep -F 'TESTBOX WARNING'
+docker rm -f "$name" >/dev/null
