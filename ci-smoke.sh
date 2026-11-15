@@ -67,7 +67,7 @@ port=$(docker port "$name" 22/tcp | cut -d: -f2)
 opts=(-i "$tmp/key" -o BatchMode=yes -o ConnectTimeout=2 -o StrictHostKeyChecking=no -o "UserKnownHostsFile=/dev/null" -p "$port")
 sleep 2
 if ssh "${opts[@]}" root@127.0.0.1 true 2>/dev/null; then echo "login without any key must fail"; exit 1; fi
-docker exec "$name" bash -c "cat > /root/.ssh/authorized_keys" < "$tmp/key.pub"
+docker exec -i "$name" bash -c "cat > /root/.ssh/authorized_keys" < "$tmp/key.pub"
 ssh "${opts[@]}" root@127.0.0.1 true
 ready=false
 for attempt in $(seq 1 30); do
