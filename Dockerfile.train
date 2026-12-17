@@ -1,0 +1,49 @@
+# GPU trainer variant of the test box: same SSH/entrypoint behaviour, plus pinned Python + JAX (CUDA 12)
+# + MuJoCo/MJX. No game, models, policies or training code is baked in; sync those over SSH at runtime.
+FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG SOURCE_REVISION=local
+LABEL org.opencontainers.image.source="https://github.com/Brennan-VanderLaan/vibecopter-runpod" \
+      org.opencontainers.image.title="Vibecopter GPU trainer box" \
+      org.opencontainers.image.description="RunPod SSH environment with JAX (CUDA 12), MuJoCo and MJX for offline training; no game or private code included" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}"
+
+# NVIDIA's host driver is injected by the container runtime, never installed here.
+ENV NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUNBUFFERED=1 \
+    MUJOCO_GL=egl \
+    PATH=/opt/trainer-venv/bin:$PATH
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git openssh-server rsync unzip zip zstd xz-utils \
+      python3 python3-venv ffmpeg libegl1 libgl1 libglx0 libgles2 procps util-linux \
+    && dpkg-query -W > /opt-image-packages.txt \
+    && rm -rf /var/lib/apt/lists/* \
+    && (userdel -r ubuntu 2>/dev/null || true) \
+    && useradd --create-home --uid 1000 --shell /bin/bash tester \
+    && passwd -d tester \
+    && mkdir -p /run/sshd /opt/vibecopter /workspace \
+    && rm -f /etc/ssh/ssh_host_* \
+    && printf '%s\n' \
+      'Port 22' 'ListenAddress 0.0.0.0' 'HostKey /etc/ssh/ssh_host_ed25519_key' \
+      'PermitRootLogin prohibit-password' 'PasswordAuthentication no' \
+      'KbdInteractiveAuthentication no' 'PubkeyAuthentication yes' \
+      'PermitEmptyPasswords no' 'UsePAM yes' 'AllowUsers root tester' \
+      'Subsystem sftp internal-sftp' > /etc/ssh/sshd_config
+
+COPY requirements-train.txt /opt/vibecopter/requirements-train.txt
+RUN python3 -m venv /opt/trainer-venv \
+    && /opt/trainer-venv/bin/pip install --no-cache-dir -r /opt/vibecopter/requirements-train.txt \
+    && /opt/trainer-venv/bin/pip freeze > /opt-image-python.txt \
+    && echo 'PATH=/opt/trainer-venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' > /etc/environment \
+    && echo 'export MUJOCO_GL=egl' > /etc/profile.d/trainer.sh
+
+COPY --chmod=755 entrypoint.sh /usr/local/bin/testbox-entrypoint
+RUN ln -s /usr/local/bin/testbox-entrypoint /start.sh
+COPY --chmod=755 train_probe.py /opt/vibecopter/train_probe.py
+RUN printf '%s\n' "${SOURCE_REVISION}" > /opt/vibecopter/image-revision
+EXPOSE 22
+WORKDIR /workspace
+ENTRYPOINT ["testbox-entrypoint"]
+CMD ["serve"]

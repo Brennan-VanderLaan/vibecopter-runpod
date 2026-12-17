@@ -1,0 +1,10 @@
+# Generic public training dependencies; pinned to the versions the trainer was developed with.
+# jax[cuda12] pulls NVIDIA's CUDA 12 runtime libraries as pip wheels, so no CUDA base image is needed;
+# the host driver is injected by the container runtime.
+jax[cuda12]==0.10.2
+mujoco==4.2.0
+mujoco-mjx==4.2.0
+numpy
+imageio
+imageio-ffmpeg
+pillow

@@ -7,3 +7,6 @@
 !tests/
 !tests/**
 **/__pycache__
+!requirements-train.txt
+!Dockerfile.train
+!train_probe.py

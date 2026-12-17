@@ -127,3 +127,18 @@ bash ci-smoke.sh testbox:local
 - [RunPod's official minimal pod image contract](https://github.com/runpod/runpod-plugins-official/tree/main/plugins/runpod/skills/runpod/golden-paths/22-minimal-pod-image)
 - [NVIDIA driver capabilities](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html)
 - [GHCR publishing, visibility and digest pulls](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+
+## GPU trainer image (`-train`)
+
+`Dockerfile.train` builds a second image, `ghcr.io/brennan-vanderlaan/vibecopter-runpod-train`
+(tags `latest` from `main`, `sha-<full commit>`, `v*`), by the same workflow's `trainer` job; the test
+box job is unchanged. It has the same SSH entrypoint and non-root `tester`, plus Ubuntu 24.04 (digest
+pinned), Python 3 in `/opt/trainer-venv` and the pins in `requirements-train.txt` (`jax[cuda12]`,
+`mujoco`, `mujoco-mjx`, numpy, imageio, pillow). CUDA libraries come from pip wheels; the host driver
+is injected by the runtime. Nothing game-specific is baked in: sync your training code and models over
+SSH as described above. Full resolved pins are in the `trainer-inventory` CI artifact.
+
+```sh
+python3 /opt/vibecopter/train_probe.py        # on a GPU pod: JAX GPU device + MJX batch, prints steps/s
+python3 /opt/vibecopter/train_probe.py --cpu  # CI-safe CPU check
+```
