@@ -134,7 +134,7 @@ bash ci-smoke.sh testbox:local
 (tags `latest` from `main`, `sha-<full commit>`, `v*`), by the same workflow's `trainer` job; the test
 box job is unchanged. It has the same SSH entrypoint and non-root `tester`, plus Ubuntu 24.04 (digest
 pinned), Python 3 in `/opt/trainer-venv` and the pins in `requirements-train.txt` (`jax[cuda12]`,
-`mujoco`, `mujoco-mjx`, numpy, imageio, pillow). CUDA libraries come from pip wheels; the host driver
+`mujoco`, `mujoco-mjx`, `warp-lang`, `mujoco-warp`, numpy, imageio, pillow). CUDA libraries come from pip wheels; the host driver
 is injected by the runtime. Nothing game-specific is baked in: sync your training code and models over
 SSH as described above. Full resolved pins are in the `trainer-inventory` CI artifact.
 

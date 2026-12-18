@@ -4,6 +4,9 @@
 jax[cuda12]==0.10.2
 mujoco==4.2.0
 mujoco-mjx==4.2.0
+# MuJoCo Warp backend used by the trainer's environments
+warp-lang==1.20.1
+mujoco-warp==4.2.0
 numpy
 imageio
 imageio-ffmpeg
