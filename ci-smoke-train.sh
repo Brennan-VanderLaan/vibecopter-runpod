@@ -19,5 +19,5 @@ for attempt in $(seq 1 20); do
 done
 if [[ "$ready" != true ]]; then docker logs "$name"; exit 1; fi
 ssh "${opts[@]}" root@127.0.0.1 '/usr/sbin/sshd -T | grep -Fx "passwordauthentication no"; test -w /workspace/src'
-ssh "${opts[@]}" tester@127.0.0.1 'test -w /workspace/src; python3 -c "import jax, mujoco; from mujoco import mjx"'
+ssh "${opts[@]}" tester@127.0.0.1 'test -w /workspace/src; python3 -c "import jax, mujoco, warp, mujoco_warp; from mujoco import mjx"'
 docker logs "$name" | grep -F 'Test box ready'
