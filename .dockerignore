@@ -10,3 +10,4 @@
 !requirements-train.txt
 !Dockerfile.train
 !train_probe.py
+!build_probe.py
