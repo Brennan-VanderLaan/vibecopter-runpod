@@ -2,8 +2,11 @@
 
 Standalone **public infrastructure**, independently built from the private game.
 Ubuntu 22.04 / x86-64, SSH, native C++/Python tooling, Vulkan diagnostics, FFmpeg
-and a non-root Unreal process runner. No game, assets, Unreal Engine, Epic SDK,
+and a non-root Unreal process runner. No game, assets, Unreal Engine,
 Windows build, Proton, credentials or NVIDIA kernel driver is baked in.
+
+For build and graphical validation hosts, use the **build/test variant** below.
+The trainer image is for training rather than engine builds.
 
 ## Start a box
 
@@ -61,7 +64,7 @@ rsync -a -e 'ssh -i /path/to/key -p PORT' /local/LinuxPackage/ tester@HOST:/work
 # Or upload private source to /workspace/src/ for the existing portable test runner.
 ```
 
-Native Linux package availability is a separate gate. This image does not turn a
+Native Linux package availability is a separate gate. The default test-box image does not turn a
 Windows EXE into a Linux binary, supply Epic access or include the UE 5.4 Linux
 toolchain. Install privately licensed build tools on the volume only through
 their authorized acquisition flow. Generic distro clang is for portable tests,
@@ -142,3 +145,38 @@ SSH as described above. Full resolved pins are in the `trainer-inventory` CI art
 python3 /opt/vibecopter/train_probe.py        # on a GPU pod: JAX GPU device + MJX batch, prints steps/s
 python3 /opt/vibecopter/train_probe.py --cpu  # CI-safe CPU check
 ```
+
+## Build and validation image (`build-*` tags)
+
+The `buildtest` target bakes the complete Linux build/test package set and the
+official, SHA-256-pinned `v22_clang-16.0.6-centos7` SDK into `/opt/ef-build`.
+It uses Ubuntu 22.04 and the existing SSH/non-root/Vulkan entrypoint. It avoids
+reinstalling packages and downloading/extracting the SDK on each pod.
+
+Published tags share the existing public package:
+
+- `ghcr.io/brennan-vanderlaan/vibecopter-runpod:build-latest`
+- `ghcr.io/brennan-vanderlaan/vibecopter-runpod:build-sha-<full commit>`
+- Prefer the exact digest from the `build-test-image-reference` CI artifact.
+
+```sh
+docker build --target buildtest -t buildtest:local .
+bash ci-smoke-build.sh buildtest:local
+# Read-only identity check and actual compile/link/execute test, including as tester:
+python3 /opt/vibecopter/build_probe.py
+```
+
+CI tests actual SDK compilation and execution as a non-root user, existing SSH
+key handling, runtime libraries and software-Vulkan rejection before publishing.
+The baked `/opt/ef-build/image.json` records toolchain/revision identities and
+explicitly reports `engine_baked: false` and a cold project cache. The image does
+not claim an Unreal binary, usable GPU or warm project build exists.
+
+Unreal Engine, engine intermediates and project seeds belong in a **separate
+private image** assembled by the private game's build tooling. Keep its payload
+under `/opt`, because a RunPod `/workspace` volume hides files baked at that path.
+The host controller verifies the private image manifest and engine/toolchain
+hashes before skipping transfers, then uses the normal source importer and
+real compiler/graphics readiness checks. Registry credentials are runtime-only.
+Never send private engine/game artifacts to this public repository, its public
+image tags, Actions contexts or public workflow artifacts.

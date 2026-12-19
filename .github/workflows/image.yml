@@ -215,3 +215,108 @@ jobs:
           docker pull "$IMAGE"
           bash ci-smoke-train.sh "$IMAGE"
           echo "Anonymous pull and trainer checks passed for \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      reference: ${{ steps.identity.outputs.image }}@${{ steps.publish.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build/test image identity
+        id: identity
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tags<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$image:build-sha-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then echo "$image:build-latest" >> "$GITHUB_OUTPUT"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "$image:build-${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"; fi
+          echo EOF >> "$GITHUB_OUTPUT"
+      - name: Free hosted runner disk for the toolchain
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Build toolchain candidate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: buildtest
+          platforms: linux/amd64
+          load: true
+          tags: buildtest:ci
+          build-args: SOURCE_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=buildtest
+          cache-to: type=gha,mode=max,scope=buildtest
+      - name: Verify SSH, non-root SDK compilation and runtime dependencies
+        run: bash ci-smoke-build.sh buildtest:ci
+      - name: Export build/test identity and package inventory
+        run: |
+          docker run --rm buildtest:ci cat /opt/ef-build/image.json > build-test-identity.json
+          docker run --rm buildtest:ci cat /opt-image-packages.txt > build-test-packages.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-test-inventory-${{ github.sha }}
+          path: |
+            build-test-identity.json
+            build-test-packages.txt
+      - name: Registry login
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested build/test image
+        if: github.event_name != 'pull_request'
+        id: publish
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: buildtest
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.identity.outputs.tags }}
+          build-args: SOURCE_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=buildtest
+          provenance: mode=max
+          sbom: true
+      - name: Publication receipt
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.identity.outputs.image }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          printf '%s@%s\n' "$IMAGE" "$DIGEST" | tee build-test-image-reference.txt
+          echo "Build/test image: \`$IMAGE@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          echo 'SDK compile/execute and SSH verified; private engine and actual NVIDIA validation remain separate gates.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: build-test-image-reference
+          path: build-test-image-reference.txt
+
+  build-test-anonymous-pull:
+    if: github.event_name != 'pull_request'
+    needs: build-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Pull and test the exact published build/test digest
+        env:
+          IMAGE: ${{ needs.build-test.outputs.reference }}
+        run: |
+          export DOCKER_CONFIG=$(mktemp -d)
+          docker pull "$IMAGE"
+          bash ci-smoke-build.sh "$IMAGE"
+          echo "Anonymous pull, SDK compilation and SSH passed for \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
